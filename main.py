@@ -188,30 +188,37 @@ Please modify or rewrite the above code according to the user's request."""
         fence_stripped = False  # Track if we already stripped opening fence
         
         # Use the enhanced prompt for code generation
-        for chunk in orchestrator.generate_code_stream(generation_prompt, mode=code_mode):
-            full_code += chunk
-            
-            # Strip opening markdown fence from very first chunk (e.g. ```python\n)
-            if not fence_stripped:
-                import re
-                full_code = re.sub(r'^```\w*\n', '', full_code)
-                fence_stripped = True
-                # Recalculate chunk to send only the cleaned content
-                chunk = full_code
-            
-            line_count = len(full_code.splitlines())
-            
-            # Send chunk with UI metadata
-            chunk_event = {
-                'type': 'stream_chunk',
-                'source': 'code_generator',
-                'payload': {
-                    'content': chunk,
-                    'totalLines': line_count,
-                    'totalChars': len(full_code)
+        try:
+            for chunk in orchestrator.generate_code_stream(generation_prompt, mode=code_mode):
+                full_code += chunk
+                
+                # Strip opening markdown fence from very first chunk (e.g. ```python\n)
+                if not fence_stripped:
+                    import re
+                    full_code = re.sub(r'^```\w*\n', '', full_code)
+                    fence_stripped = True
+                    # Recalculate chunk to send only the cleaned content
+                    chunk = full_code
+                
+                line_count = len(full_code.splitlines())
+                
+                # Send chunk with UI metadata
+                chunk_event = {
+                    'type': 'stream_chunk',
+                    'source': 'code_generator',
+                    'payload': {
+                        'content': chunk,
+                        'totalLines': line_count,
+                        'totalChars': len(full_code)
+                    }
                 }
-            }
-            yield f"data: {json.dumps(chunk_event)}\n\n"
+                yield f"data: {json.dumps(chunk_event)}\n\n"
+        except Exception as stream_err:
+            yield AGUIEventBuilder.error(
+                source="code_generator",
+                message=f"Code generation failed: {stream_err}"
+            ).to_sse()
+            return
         
         # Strip trailing ``` fence if present
         if full_code.rstrip().endswith('```'):
@@ -928,7 +935,7 @@ async def generate_project_name(request: ProjectNameRequest):
                             "Content-Type": "application/json"
                         },
                         json={
-                            "model": "llama-3.3-70b-versatile",
+                            "model": settings.GROQ_MODEL,
                             "messages": [
                                 {
                                     "role": "system",
@@ -945,7 +952,8 @@ async def generate_project_name(request: ProjectNameRequest):
                                 }
                             ],
                             "temperature": 0.3,
-                            "max_tokens": 20
+                            "max_tokens": 120,
+                            "reasoning_effort": "low"
                         }
                     )
                     response.raise_for_status()

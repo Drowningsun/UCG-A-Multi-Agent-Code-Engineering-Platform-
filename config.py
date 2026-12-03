@@ -120,7 +120,12 @@ class Settings:
     DEBUG: bool = os.getenv("DEBUG", "false").lower() == "true"
     
     # AI Model Configuration
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    GROQ_FALLBACK_MODELS: list = [
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b",
+    ]
     MISTRAL_MODEL: str = "mistral-large-latest"
     QWEN_MODEL: str = " "
     

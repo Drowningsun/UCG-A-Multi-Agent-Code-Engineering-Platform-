@@ -1,7 +1,7 @@
 # Code Generator Agent - Generates code using AI
 import json
 import requests
-from .base import BaseAgent, GROQ_BASE_URL, MODEL
+from .base import BaseAgent, GROQ_BASE_URL, get_candidate_models, is_model_unavailable_error
 
 
 class CodeGeneratorAgent(BaseAgent):
@@ -200,7 +200,7 @@ GLOBAL CSS IMPORT:
     
     def classify_prompt(self, prompt):
         """Quick LLM call to classify prompt as single-file or multi-file"""
-        result = self.call_api(self.classify_prompt_text, prompt, max_tokens=10)
+        result = self.call_api(self.classify_prompt_text, prompt, max_tokens=100)
         if result:
             classification = result.strip().lower().replace('"', '').replace("'", "")
             if 'single' in classification:
@@ -229,18 +229,26 @@ GLOBAL CSS IMPORT:
         return '\n'.join(lines)
     
     def generate_stream(self, prompt, mode='multi'):
-        """Streaming code generation - yields chunks with automatic key rotation on rate limits"""
-        from config import key_pool
+        """Streaming code generation - yields chunks with automatic key rotation and model fallback"""
+        from config import key_pool, settings
         import time
-        
+
         # Use the appropriate prompt based on classification
         active_prompt = self.single_file_prompt if mode == 'single' else self.multi_file_prompt
-        max_retries = 3
-        current_key = self.api_key
-        
+        max_retries = 6
+        current_key = self.custom_api_key or key_pool.get_key()
+
+        if not settings.is_valid_key(current_key):
+            raise RuntimeError("No valid Groq API key configured. Please set GROQ_API_KEY.")
+
+        models = get_candidate_models()
+        model_idx = 0
+        last_error = "Unknown Groq API error"
+
         for attempt in range(max_retries):
+            current_model = models[min(model_idx, len(models) - 1)]
             try:
-                print(f"🔄 Streaming with key ...{current_key[-8:]} (attempt {attempt + 1}/{max_retries})")
+                print(f"🔄 Streaming with {current_model} (key ...{current_key[-8:]}, attempt {attempt + 1}/{max_retries})")
                 response = requests.post(
                     GROQ_BASE_URL,
                     headers={
@@ -248,20 +256,22 @@ GLOBAL CSS IMPORT:
                         "Content-Type": "application/json"
                     },
                     json={
-                        "model": MODEL,
+                        "model": current_model,
                         "messages": [
                             {"role": "system", "content": active_prompt},
                             {"role": "user", "content": prompt}
                         ],
                         "temperature": 0.7,
                         "max_tokens": 8000,
+                        "reasoning_effort": "low",
                         "stream": True
                     },
                     stream=True,
                     timeout=120
                 )
-                
+
                 if response.status_code == 200:
+                    yielded_any = False
                     for line in response.iter_lines():
                         if line:
                             line = line.decode('utf-8')
@@ -275,40 +285,56 @@ GLOBAL CSS IMPORT:
                                         delta = chunk['choices'][0].get('delta', {})
                                         content = delta.get('content', '')
                                         if content:
+                                            yielded_any = True
                                             yield content
                                 except json.JSONDecodeError:
                                     continue
-                    return  # Success — exit the retry loop
+                    if yielded_any:
+                        return  # Success — exit the retry loop
+                    last_error = f"Model {current_model} returned an empty stream"
+                    print(f"⚠️ {last_error}, retrying...")
+                    continue
+                elif is_model_unavailable_error(response.status_code, response.text):
+                    last_error = f"Model {current_model} unavailable ({response.status_code})"
+                    print(f"⚠️ {last_error}: {response.text[:200]}")
+                    if model_idx + 1 < len(models):
+                        model_idx += 1
+                        print(f"↪️ Falling back to model {models[model_idx]}...")
+                        continue
+                    break
                 elif response.status_code == 429:
-                    # Rate limited — rotate key and retry
-                    key_pool.mark_rate_limited(current_key)
-                    current_key = key_pool.get_key()
-                    self.api_key = current_key
+                    last_error = f"Groq rate limit exceeded ({response.status_code})"
+                    if not self.custom_api_key:
+                        key_pool.mark_rate_limited(current_key)
+                        current_key = key_pool.get_key()
+                        self.api_key = current_key
                     wait_time = min(2 ** attempt, 5)
                     print(f"⏳ Stream rate-limited. Rotating to key ...{current_key[-8:]}, waiting {wait_time}s...")
                     time.sleep(wait_time)
                     continue
                 elif response.status_code in (401, 403):
-                    # Bad key — rotate and retry
-                    key_pool.mark_rate_limited(current_key)
-                    current_key = key_pool.get_key()
-                    self.api_key = current_key
-                    continue
+                    last_error = f"Groq authentication failed ({response.status_code})"
+                    print(f"❌ Stream auth error ({response.status_code}) on key ...{current_key[-8:]}")
+                    if not self.custom_api_key:
+                        key_pool.mark_rate_limited(current_key)
+                        current_key = key_pool.get_key()
+                        self.api_key = current_key
+                        continue
+                    break
                 else:
-                    print(f"Stream Error: {response.status_code}")
-                    for chunk in self._mock_stream(prompt):
-                        yield chunk
-                    return
+                    last_error = f"Groq API error {response.status_code}: {response.text[:200]}"
+                    print(f"Stream Error: {last_error}")
+                    break
             except Exception as e:
+                last_error = f"Groq stream error: {e}"
                 print(f"Stream Error: {e}")
-                for chunk in self._mock_stream(prompt):
-                    yield chunk
-                return
-        
-        # All retries exhausted
-        print(f"❌ Stream: All {max_retries} retry attempts exhausted")
-        for chunk in self._mock_stream(prompt):
-            yield chunk
+                if attempt + 1 < max_retries and not self.custom_api_key:
+                    current_key = key_pool.get_key()
+                    continue
+                break
+
+        print(f"❌ Stream failed after retries: {last_error}")
+        raise RuntimeError(last_error)
     
     def _mock_stream(self, prompt):
         """Mock streaming for fallback"""

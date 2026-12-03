@@ -219,7 +219,7 @@ DO NOT generate any code. Output only the enhanced text prompt."""
         heuristic = self._heuristic_classify(prompt)
 
         # Try LLM classification
-        result = self.call_api(self.classifier_prompt, prompt, max_tokens=200)
+        result = self.call_api(self.classifier_prompt, prompt, max_tokens=300)
         parsed = self.parse_json_response(result)
 
         if parsed and parsed.get("mode") in ("single", "multi"):
@@ -338,22 +338,24 @@ DO NOT generate any code. Output only the enhanced text prompt."""
             previous_files=previous_files,
         )
 
-        from .base import GROQ_BASE_URL, MODEL
+        from .base import GROQ_BASE_URL
+        from config import settings, key_pool
         try:
             response = requests.post(
                 GROQ_BASE_URL,
                 headers={
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {self.custom_api_key or key_pool.get_key()}",
                     "Content-Type": "application/json"
                 },
                 json={
-                    "model": MODEL,
+                    "model": settings.GROQ_MODEL,
                     "messages": [
                         {"role": "system", "content": "You are an expert code generator. Output ONLY the raw file content, no markdown code blocks."},
                         {"role": "user", "content": user_prompt}
                     ],
                     "temperature": 0.7,
                     "max_tokens": 3000,
+                    "reasoning_effort": "low",
                     "stream": True
                 },
                 stream=True,

@@ -523,6 +523,7 @@ const GenUIChatPageV2 = () => {
       let localAgentMessages = []; // Track agent messages locally for saving
       let setupGuideData = null; // Track setup guide for multi-file projects
       let projectDescData = null; // Track LLM project description
+      let streamErrorMessage = null; // Track backend error events
       const startTime = Date.now(); // Track start time for duration calculation
 
       while (true) {
@@ -666,10 +667,23 @@ const GenUIChatPageV2 = () => {
               setActiveAgent(null);
               break;
 
+            case 'error':
+              streamErrorMessage = data.payload?.message || 'Error generating code. Please try again.';
+              setActiveAgent(null);
+              break;
+
             default:
               break;
           }
         }
+      }
+
+      if (streamErrorMessage && !fullCode.trim()) {
+        setMessages(prev => [...prev, {
+          role: 'assistant',
+          content: `⚠️ ${streamErrorMessage}`
+        }]);
+        return;
       }
 
       const deduplicatedFinalFixes = deduplicateFixes(finalAllFixes);
@@ -764,6 +778,10 @@ const GenUIChatPageV2 = () => {
         incrementGuestUsage();
       }
 
+      // Trigger completion celebration
+      setShowCompletion(true);
+      setTimeout(() => setShowCompletion(false), 3000);
+
     } catch (error) {
       if (error.name === 'AbortError') {
         console.log('Generation terminated by user');
@@ -782,9 +800,6 @@ const GenUIChatPageV2 = () => {
       abortControllerRef.current = null;
       setLoading(false);
       setPrompt('');
-      // Trigger completion celebration
-      setShowCompletion(true);
-      setTimeout(() => setShowCompletion(false), 3000);
     }
   };
 
@@ -1245,7 +1260,7 @@ const GenUIChatPageV2 = () => {
                 <p className="welcome-subtitle">Describe what you want to build. 4 AI agents will generate, validate, test, and secure your code.</p>
                 <div className="welcome-powered-badge">
                   <span className="powered-dot" />
-                  <span>Powered by Llama 3.3 via Groq</span>
+                  <span>Powered by Groq AI (GPT-OSS 120B)</span>
                 </div>
               </div>
             </div>
@@ -1403,7 +1418,7 @@ const GenUIChatPageV2 = () => {
                 </button>
               )}
             </form>
-            <p className="input-hint">Powered by Llama 3.3 via Groq • 4 AI Agents</p>
+            <p className="input-hint">Powered by Groq AI • 4 AI Agents</p>
           </div>
         )}
       </main>
