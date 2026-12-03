@@ -43,7 +43,10 @@ const UsageLimitModal = ({ isOpen, onClose, onSignInSuccess }) => {
         </div>
         
         <div className="modal-signin">
-          <GoogleSignInButton onSuccess={handleSignInSuccess} />
+          <GoogleSignInButton
+            onSuccess={handleSignInSuccess}
+            redirectTo={`${window.location.pathname}${window.location.search}`}
+          />
         </div>
         
         <p className="modal-footer">

@@ -61,11 +61,15 @@ def decode_token(token: str) -> Optional[str]:
 
 async def verify_google_token(credential: str) -> dict:
     """Verify Google ID token and return user info"""
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="GOOGLE_CLIENT_ID is not configured on the server")
+
     try:
         # Verify with Google's API
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.get(
-                f"https://oauth2.googleapis.com/tokeninfo?id_token={credential}"
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": credential}
             )
             
             if response.status_code != 200:
@@ -134,8 +138,10 @@ async def google_auth(request: GoogleAuthRequest):
     # Verify the Google token
     google_user = await verify_google_token(request.credential)
     
-    # Check if user exists
+    # Check if user exists by Google ID or email
     user = await UserDB.get_user_by_google_id(google_user["google_id"])
+    if not user:
+        user = await UserDB.get_user_by_email(google_user["email"])
     
     if not user:
         # Create new user
@@ -152,6 +158,8 @@ async def google_auth(request: GoogleAuthRequest):
             name=google_user["name"],
             picture=google_user.get("picture")
         )
+        user["name"] = google_user["name"]
+        user["picture"] = google_user.get("picture")
     
     # Generate our app's JWT token
     token = create_access_token(user["_id"])

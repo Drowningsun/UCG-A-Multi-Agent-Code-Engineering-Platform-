@@ -1,0 +1,50 @@
+.google-signin-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.google-signin-warning {
+  color: var(--primary, #667eea);
+  font-size: 0.75rem;
+  text-align: center;
+  max-width: 280px;
+}
+
+.google-redirect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 280px;
+  padding: 9px 14px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-light, rgba(255, 255, 255, 0.12));
+  color: var(--text-secondary, #94a3b8);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.google-redirect-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--primary, #667eea);
+  color: var(--white, #ffffff);
+}
+
+.google-redirect-btn.primary {
+  background: #ffffff;
+  color: #1f2937;
+  border-color: transparent;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 10px 16px;
+}
+
+.google-redirect-btn.primary:hover {
+  background: #f3f4f6;
+  color: #111827;
+}

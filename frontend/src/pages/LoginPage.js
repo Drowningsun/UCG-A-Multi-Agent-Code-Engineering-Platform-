@@ -32,7 +32,7 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, authError, clearAuthError } = useAuth();
   const { showWelcome } = useToast();
   const [error, setError] = useState('');
   
@@ -48,6 +48,14 @@ const LoginPage = () => {
       navigate(from, { replace: true });
     }
   }, [isAuthenticated, navigate, from]);
+
+  // Surface any redirect OAuth error from AuthContext
+  React.useEffect(() => {
+    if (authError) {
+      setError(authError);
+      clearAuthError();
+    }
+  }, [authError, clearAuthError]);
 
   const handleSuccess = (user) => {
     console.log('Login successful:', user);
@@ -89,6 +97,7 @@ const LoginPage = () => {
               onSuccess={handleSuccess}
               onError={handleError}
               text={isSignup ? 'signup_with' : 'signin_with'}
+              redirectTo={from}
             />
           </div>
 
